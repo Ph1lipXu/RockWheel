@@ -367,6 +367,7 @@ static void fill_inquiry(IF_MD_NONVOID(int lun));
 #if defined(USB_IPOD_IDENTITY) && !defined(BOOTLOADER)
 static int fill_ipod_vpd(int page);
 #endif
+static void read_next_blocks(void);
 static void send_and_read_next(void);
 static bool ejected[NUM_DRIVES];
 static bool locked[NUM_DRIVES];
@@ -989,6 +990,9 @@ static void usb_storage_transfer_complete(int ep,int dir,int status,int length)
                         send_csw(UMS_STATUS_GOOD);
                 }
                 else {
+#ifdef USB_READ_AFTER_SEND
+                    read_next_blocks();
+#endif
                     send_and_read_next();
                 }
             }
@@ -1121,6 +1125,23 @@ static int flush_drive(void)
 #endif
 }
 
+/* Reads a READ's next blocks into the buffer that isn't being sent */
+static void read_next_blocks(void)
+{
+#ifdef USB_USE_RAMDISK
+    memcpy(cur_cmd.data[cur_cmd.data_select],
+            ramdisk_buffer + cur_cmd.sector*cur_cmd.block_size,
+            MIN(READ_BUFFER_SIZE/cur_cmd.block_size, cur_cmd.count)*cur_cmd.block_size);
+#else
+    int result = storage_read_sectors(IF_MD(cur_cmd.lun,)
+            cur_cmd.sector,
+            MIN(READ_BUFFER_SIZE/cur_cmd.block_size, cur_cmd.count),
+            cur_cmd.data[cur_cmd.data_select]);
+    if(cur_cmd.last_result == 0)
+        cur_cmd.last_result = result;
+#endif
+}
+
 static void send_and_read_next(void)
 {
     int result = USBSTOR_READ_SECTORS_FILTER();
@@ -1137,23 +1158,13 @@ static void send_and_read_next(void)
     cur_cmd.sector+=(READ_BUFFER_SIZE/cur_cmd.block_size);
     cur_cmd.count-=MIN(cur_cmd.count,READ_BUFFER_SIZE/cur_cmd.block_size);
 
+#ifndef USB_READ_AFTER_SEND
     if(cur_cmd.count!=0) {
         /* already read the next bit, so we can send it out immediately when the
          * current transfer completes.  */
-#ifdef USB_USE_RAMDISK
-        memcpy(cur_cmd.data[cur_cmd.data_select],
-                ramdisk_buffer + cur_cmd.sector*cur_cmd.block_size,
-                MIN(READ_BUFFER_SIZE/cur_cmd.block_size, cur_cmd.count)*cur_cmd.block_size);
-#else
-        result = storage_read_sectors(IF_MD(cur_cmd.lun,)
-                cur_cmd.sector,
-                MIN(READ_BUFFER_SIZE/cur_cmd.block_size, cur_cmd.count),
-                cur_cmd.data[cur_cmd.data_select]);
-        if(cur_cmd.last_result == 0)
-            cur_cmd.last_result = result;
-
-#endif
+        read_next_blocks();
     }
+#endif
 }
 /****************************************************************************/
 

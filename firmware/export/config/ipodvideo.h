@@ -333,6 +333,10 @@
  */
 #ifndef BOOTLOADER
 #define HAVE_ATA_DMA
+/* USB reads the disk's next blocks only once the last ones have been sent,
+ * not meanwhile: with the disk's DMA running during a bulk IN transfer, an
+ * iPod Video 5.5G with an iFlash had transaction errors and hung. */
+#define USB_READ_AFTER_SEND
 #endif
 
 /* Define this if a programmable hotkey is mapped */
